@@ -20,7 +20,11 @@ desk's 20-second hold window, readiness did not hold, and the desk correctly rol
 previous release — `readiness did not hold` then `rollback healthy after 5 attempt(s)`. Nothing
 was wrong with the release. Re-run the deploy once the other services have settled; deploy the
 desk last when shipping several at once.
-Secrets: `DEPLOY_SSH_KEY` (the box-1 `oracle_orderbook` key), `DEPLOY_HOST`, `DEPLOY_USER`.
+Secrets (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`) live in GitHub Actions, never in
+the repo. `DEPLOY_SSH_KEY` is a key of CI's own, not the operator's, and on the box it is pinned
+to a forced command: it can ask for a release and can do nothing else — no shell, no file copy,
+no port forward. The account behind it may run exactly one command as root, `systemctl restart
+trading-desk`.
 
 ## One-time host setup
 
