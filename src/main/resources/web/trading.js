@@ -17,6 +17,19 @@
 
   const fmt = (n, dp = 4) => (n == null ? "—" : n.toFixed(dp));
 
+  /* Always dated: the book can go weeks between trades, and a bare time reads as today. */
+  function tradeTime(millis) {
+    const at = new Date(millis);
+    const sameYear = at.getFullYear() === new Date().getFullYear();
+    return at.toLocaleString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: sameYear ? undefined : "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
   function signed(value, text) {
     const cls = value > 0 ? "pos" : value < 0 ? "neg" : "";
     return `<span class="${cls}">${text}</span>`;
@@ -52,12 +65,12 @@
         <td>${p.symbol}</td>
         <td>${signed(p.quantity, qty.format(p.quantity))}</td>
         <td>${money.format(p.lastPrice)}</td>
-        <td>${new Date(p.lastTimeMillis).toLocaleTimeString()}</td>
+        <td>${tradeTime(p.lastTimeMillis)}</td>
       </tr>`,
       )
       .join("");
     $("positions").innerHTML = `<div class="report-block"><table class="risk">
-      <thead><tr><th>Symbol</th><th>Net Qty</th><th>Last</th><th>Updated</th></tr></thead>
+      <thead><tr><th>Symbol</th><th>Net Qty</th><th>Last Trade</th><th>Traded</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
   }
@@ -153,11 +166,15 @@
       <thead><tr><th>Symbol</th><th>Net</th><th>Notional</th><th>Util</th><th>Status</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
+    if (exposure.symbols.some((s) => s.breached)) {
+      html +=
+        '<p class="empty">anyone can trade on this demo, and limits are watched rather than enforced, so breaches are expected</p>';
+    }
     if (exposure.events.length > 0) {
       const events = exposure.events
         .map(
           (e) => `<tr>
-          <td>${new Date(e.ts).toLocaleTimeString()}</td>
+          <td>${tradeTime(e.ts)}</td>
           <td>${e.symbol}</td>
           <td>${e.kind}</td>
           <td>${e.breached ? '<span class="neg">breach</span>' : '<span class="pos">cleared</span>'}</td>
@@ -214,33 +231,19 @@
     window.deskShell.suppress("dlt-item", !(sync.deadLetters > 0));
   }
 
-  const MARK_STALE_MILLIS = 10 * 60 * 1000;
-
   let updates = 0;
-  let lastSnapshot = null;
 
-  function renderMarkAge() {
-    const el = $("mark-age");
-    const ts = lastSnapshot?.positions[0]?.lastTimeMillis;
-    if (ts == null) {
-      el.textContent = "—";
-      el.className = "";
-      return;
-    }
-    const age = Date.now() - ts;
-    const minutes = Math.floor(age / 60000);
-    el.textContent =
-      minutes < 1
-        ? "fresh"
-        : minutes < 60
-          ? `${minutes}m old`
-          : `${Math.floor(minutes / 60)}h old`;
-    el.className = age > MARK_STALE_MILLIS ? "neg" : "pos";
+  /* Positions are valued at their last traded price, so when that was is what a reader needs.
+     The ledger lists them by symbol, so the latest trade can be on any row. */
+  function renderLastTrade(positions) {
+    $("last-trade").textContent =
+      positions.length === 0
+        ? "—"
+        : tradeTime(Math.max(...positions.map((p) => p.lastTimeMillis)));
   }
 
   function render(snapshot) {
     updates++;
-    lastSnapshot = snapshot;
     $("updates").textContent = String(updates);
     renderStats(snapshot);
     renderPositions(snapshot.positions);
@@ -249,11 +252,8 @@
     renderSession(snapshot);
     renderSync(snapshot.sync);
     renderDeadLetters(snapshot.sync);
-    renderMarkAge();
+    renderLastTrade(snapshot.positions);
   }
-
-  /* The mark ages between fills; keep its age truthful even when the stream is quiet. */
-  setInterval(renderMarkAge, 30000);
 
   function connect() {
     const stream = new EventSource(STREAM);

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
@@ -90,8 +91,13 @@ class DeskBrowserTest {
         server.stop()
     }
 
-    private fun open(query: String = ""): Page {
-        val page = browser.newContext(Browser.NewContextOptions().setViewportSize(1440, 900)).newPage()
+    private fun open(
+        query: String = "",
+        now: Instant? = null,
+    ): Page {
+        val options = Browser.NewContextOptions().setViewportSize(1440, 900).setTimezoneId("Europe/London")
+        val page = browser.newContext(options).newPage()
+        now?.let { page.clock().setFixedTime(it.toEpochMilli()) }
         page.navigate("http://127.0.0.1:${server.boundPort}/$query")
         return page
     }
@@ -125,6 +131,27 @@ class DeskBrowserTest {
         assertThat(page.locator("#exposure tbody tr").filter(Locator.FilterOptions().setHasText("AAPL"))).containsText("BREACH")
         assertThat(page.locator("#exposure tbody tr").filter(Locator.FilterOptions().setHasText("MSFT"))).containsText("OK")
         assertThat(page.locator("#sync")).hasText("in sync")
+    }
+
+    @Test
+    fun `trades carry their date, and the status bar shows the latest whichever row it is on`() {
+        val page = open("?tab=trading", now = Instant.parse("2026-12-25T12:00:00Z"))
+        val positions = page.locator("#positions tbody tr")
+        assertThat(positions.filter(Locator.FilterOptions().setHasText("AAPL"))).containsText("26 Aug, 13:53")
+        assertThat(positions.filter(Locator.FilterOptions().setHasText("MSFT"))).containsText("8 Oct, 06:30")
+        assertThat(page.locator("#last-trade")).hasText("8 Oct, 06:30")
+    }
+
+    @Test
+    fun `a trade from an earlier year carries the year`() {
+        val page = open("?tab=trading", now = Instant.parse("2027-01-05T12:00:00Z"))
+        assertThat(page.locator("#last-trade")).hasText("8 Oct 26, 06:30")
+    }
+
+    @Test
+    fun `a breach is explained where it is shown`() {
+        val page = open("?tab=trading")
+        assertThat(page.locator("#exposure")).containsText("anyone can trade on this demo")
     }
 
     @Test
@@ -165,8 +192,8 @@ class DeskBrowserTest {
             """
             {"v":2,
              "positions":[
-               {"symbol":"AAPL","quantity":-20,"lastPrice":300.0,"lastTimeMillis":${System.currentTimeMillis()}},
-               {"symbol":"MSFT","quantity":5,"lastPrice":100.0,"lastTimeMillis":${System.currentTimeMillis()}}],
+               {"symbol":"AAPL","quantity":-20,"lastPrice":300.0,"lastTimeMillis":${Instant.parse("2026-08-26T12:53:27Z").toEpochMilli()}},
+               {"symbol":"MSFT","quantity":5,"lastPrice":100.0,"lastTimeMillis":${Instant.parse("2026-10-08T05:30:30Z").toEpochMilli()}}],
              "book":{"valuation":-6500.0,"grossNotional":6500.0,"dayPnl":0,
                "symbols":[${report("AAPL", -6000.0)},${report("MSFT", -500.0)}]},
              "exposure":{"maxPosition":10,"maxNotional":10000,"malformed":0,"breaches":1,
